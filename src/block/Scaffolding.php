@@ -39,10 +39,13 @@ use function min;
 class Scaffolding extends Transparent implements EntityCollision{
 	private int $stability = 0;
 	private bool $stabilityChecked = false;
+	/** Bedrock 1.26.70 added the `bottom` state: set while the scaffolding is off the ground (stability above 0) and has no scaffolding below it. */
+	private bool $bottom = false;
 
 	protected function describeBlockOnlyState(RuntimeDataDescriber $w) : void{
 		$w->boundedIntAuto(0, 7, $this->stability);
 		$w->bool($this->stabilityChecked);
+		$w->bool($this->bottom);
 	}
 
 	public function getStability() : int{ return $this->stability; }
@@ -55,6 +58,13 @@ class Scaffolding extends Transparent implements EntityCollision{
 	public function isStabilityChecked() : bool{ return $this->stabilityChecked; }
 	/** @return $this */
 	public function setStabilityChecked(bool $checked) : self{ $this->stabilityChecked = $checked; return $this; }
+	public function isBottom() : bool{ return $this->bottom; }
+	/** @return $this */
+	public function setBottom(bool $bottom) : self{ $this->bottom = $bottom; return $this; }
+
+	private function calculateBottom(Block $target, int $stability) : bool{
+		return $stability > 0 && !($target->getSide(Facing::DOWN) instanceof self);
+	}
 
 	private function calculateStability(Block $target) : int{
 		$below = $target->getSide(Facing::DOWN);
@@ -69,6 +79,7 @@ class Scaffolding extends Transparent implements EntityCollision{
 	public function place(BlockTransaction $tx, Item $item, Block $blockReplace, Block $blockClicked, int $face, Vector3 $clickVector, ?Player $player = null) : bool{
 		$this->stability = $this->calculateStability($blockReplace);
 		$this->stabilityChecked = true;
+		$this->bottom = $this->calculateBottom($blockReplace, $this->stability);
 		return $this->stability < 7 && parent::place($tx, $item, $blockReplace, $blockClicked, $face, $clickVector, $player);
 	}
 
@@ -76,9 +87,10 @@ class Scaffolding extends Transparent implements EntityCollision{
 		$distance = $this->calculateStability($this);
 		if($distance >= 7){
 			$this->position->getWorld()->useBreakOn($this->position);
-		}elseif($distance !== $this->stability || !$this->stabilityChecked){
+		}elseif($distance !== $this->stability || !$this->stabilityChecked || $this->calculateBottom($this, $distance) !== $this->bottom){
 			$this->stability = $distance;
 			$this->stabilityChecked = true;
+			$this->bottom = $this->calculateBottom($this, $distance);
 			$this->position->getWorld()->setBlock($this->position, $this);
 		}
 	}
